@@ -89,15 +89,23 @@
   .badge-off{ background:var(--st-proceso-bg); color:var(--st-proceso); }
 
   /* Tarjetas por plataforma */
-  .plat-cards{ display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:12px; margin-bottom:22px; }
-  .plat-card{ background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:12px 14px; border-left:4px solid var(--st-recibido); }
+  .plat-cards{ display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:10px; margin-bottom:22px; align-items:start; }
+  .plat-card{ background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:9px 12px; border-left:4px solid var(--st-recibido); cursor:pointer; }
+  .plat-card:hover{ box-shadow:0 0 0 1px var(--accent); }
+  .plat-card.neutro{ border-left-color:var(--st-proceso); }
+  .plat-card:focus-visible{ outline:2px solid var(--accent); outline-offset:1px; }
   .plat-card.no{ border-left-color:var(--st-atrasado); }
-  .plat-card h3{ font-family:var(--font-display); font-size:16px; margin:0 0 4px; }
-  .plat-card .linea{ font-size:12.5px; color:var(--ink-muted); }
-  .plat-card .vieja{ color:var(--st-atrasado); font-weight:600; }
   .plat-card.aviso{ border-left-color:var(--st-aduana); }
+  .plat-card .cab{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .plat-card h3{ font-family:var(--font-display); font-size:14.5px; margin:0; line-height:1.25; }
+  .plat-card .pct{ font-family:var(--font-display); font-size:18px; font-weight:600; white-space:nowrap; }
+  .plat-card .linea{ font-size:12px; color:var(--ink-muted); margin-top:3px; }
+  .plat-card .vieja{ color:var(--st-atrasado); font-weight:600; }
   .plat-card .acred-pronto{ color:var(--st-aduana); font-weight:600; }
   .plat-card .acred-vencida{ color:var(--st-atrasado); font-weight:600; }
+  .plat-card .flecha{ font-size:11px; color:var(--ink-muted); margin-left:4px; }
+  .plat-card .detalle{ border-top:1px solid var(--border); margin-top:8px; padding-top:6px; }
+  .plat-card .detalle .linea{ margin-top:2px; }
 
   /* Tabla trabajador × plataforma */
   .tabla-wrap{ background:var(--surface); border:1px solid var(--border); border-radius:6px; overflow-x:auto; }
@@ -122,6 +130,7 @@
   .doc-fila{ display:flex; justify-content:space-between; align-items:center; gap:14px; padding:9px 0; border-bottom:1px solid var(--border); font-size:13.5px; }
   .doc-fila:last-child{ border-bottom:none; }
   .doc-fila .der{ text-align:right; flex:0 0 auto; }
+  .motivo{ display:block; margin-top:3px; font-size:12px; color:var(--st-atrasado); background:var(--st-atrasado-bg); border-radius:4px; padding:3px 7px; }
 
   /* Reporte para gerencia (dashboard) */
   .rep-head{ display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; margin:0 0 14px; }
@@ -215,7 +224,7 @@ const SUPABASE_URL = 'https://wncejgicemnaneptrrsq.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_DrQ2zuhGaxF09jQUrssLWQ_lLKtVbnL';
 const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const AREA = 'seguridad';
-const DIAS_REVISION_ANTIGUA = 7;   // si la última revisión de una plataforma es más antigua, se avisa en su tarjeta
+const DIAS_REVISION_ANTIGUA = 2;   // si la última revisión de una plataforma tiene más días, la tarjeta cerrada avisa
 const DIAS_AVISO_ACREDITACION = 30; // si la acreditación de la empresa vence en estos días o menos, la tarjeta avisa
 
 // Los datos vienen de las vistas seg_ultima_revision y seg_vigencias_actuales
@@ -242,7 +251,8 @@ let state = {
   pronto: { plataforma: '', incluirFaltantes: false },
   rep: { plataforma: '', area: '', foco: null },   // filtros del reporte
   modal: null,          // { rut, plataformaId }
-  showAccountMenu: false
+  showAccountMenu: false,
+  tarjetasAbiertas: new Set()   // plataformas con la tarjeta desplegada
 };
 
 /* ============================================================
@@ -453,35 +463,55 @@ function statsHTML(){
     chip('rev', t.en_revision, 'En revisión') +
     chip('', state.revisiones.length, 'Plataformas revisadas');
 }
+// Tarjetas de plataforma: cerradas muestran lo esencial; al presionarlas se despliega el detalle.
 function tarjetasHTML(){
   if(!state.revisiones.length) return '';
   const hoy = hoyChile();
-  return `<div class="plat-cards">${state.revisiones.map(r => {
+  // % calculado por nosotros: documentos vigentes o por vencer / documentos requeridos
+  const cuenta = new Map();
+  state.docs.forEach(d => { const c = cuenta.get(d.plataforma_id) || { ok: 0, n: 0, ruts: new Set() }; c.n++; if(d.estado === 'vigente' || d.estado === 'por_vencer') c.ok++; c.ruts.add(d.rut); cuenta.set(d.plataforma_id, c); });
+  return `<div class="plat-cards" id="plat-cards">${state.revisiones.map(r => {
+    const abierta = state.tarjetasAbiertas.has(r.plataforma_id);
     const dias = diasEntre(fechaChile(r.revisado_en), hoy);
     const vieja = dias > DIAS_REVISION_ANTIGUA;
+    const c = cuenta.get(r.plataforma_id);
+    const p = c && c.n ? Math.round(1000 * c.ok / c.n) / 10 : null;
+    const colorPct = p === null ? 'var(--ink-muted)' : (p >= 90 ? 'var(--st-recibido)' : (p >= 70 ? 'var(--st-aduana)' : 'var(--st-atrasado)'));
     const acred = r.empresa_acreditada === true ? 'Sí' : (r.empresa_acreditada === false ? 'No' : 'Sin dato');
-    const pct = r.pct_doc_general !== null && r.pct_doc_general !== undefined ? `Cumplimiento: contratista ${r.pct_contratista}% · doc. trabajadores ${r.pct_doc_general}%` : '';
-    // Vigencia de la acreditación de Innovex en esta plataforma (aviso con 30 días o menos)
-    let acredLinea = '', aviso = false;
+    let fechaTxt = '', cls = '', aviso = false, vencida = false;
     if(r.vigencia_acreditacion){
       const d = diasEntre(hoy, r.vigencia_acreditacion.slice(0, 10));
       const cuando = d < 0 ? 'venció hace ' + plural(-d, 'día', 'días') : (d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'));
-      const cls = d < 0 ? 'acred-vencida' : (d <= DIAS_AVISO_ACREDITACION ? 'acred-pronto' : '');
-      aviso = d <= DIAS_AVISO_ACREDITACION;
-      acredLinea = `<div class="linea ${cls}">Acreditada hasta el ${fmtFecha(r.vigencia_acreditacion)} (${cuando})</div>`;
-    } else if(r.empresa_acreditada === true){
-      acredLinea = `<div class="linea">Sin fecha de vencimiento de la acreditación en la plataforma</div>`;
+      cls = d < 0 ? 'acred-vencida' : (d <= DIAS_AVISO_ACREDITACION ? 'acred-pronto' : '');
+      aviso = d <= DIAS_AVISO_ACREDITACION; vencida = d < 0;
+      fechaTxt = `hasta el ${fmtFecha(r.vigencia_acreditacion)} (${cuando})`;
+    } else if(r.empresa_acreditada !== false){
+      fechaTxt = 'sin fecha';
     }
-    const claseCard = r.empresa_acreditada === false ? 'no' : (aviso ? 'aviso' : '');
-    return `<div class="plat-card ${claseCard}">
-      <h3>${escapeHTML(r.plataforma)}</h3>
-      <div class="linea ${vieja ? 'vieja' : ''}">Revisada el ${fmtFecha(fechaChile(r.revisado_en))} (${dias === 0 ? 'hoy' : 'hace ' + plural(dias, 'día', 'días')})${vieja ? ' · conviene volver a revisarla' : ''}</div>
-      <div class="linea">Empresa acreditada: <b style="color:${r.empresa_acreditada === false ? 'var(--st-atrasado)' : 'var(--ink)'}">${acred}</b>${r.observacion ? ' — ' + escapeHTML(r.observacion) : ''}</div>
-      ${acredLinea}
-      ${pct ? `<div class="linea">${pct}</div>` : ''}
-      ${r.trabajadores_activos !== null && r.trabajadores_activos !== undefined ? `<div class="linea">${plural(r.trabajadores_activos, 'trabajador activo', 'trabajadores activos')}</div>` : ''}
+    // Borde: rojo si no está acreditada o la acreditación venció; amarillo si vence en 30 días o menos; gris si no hay dato
+    const claseCard = (r.empresa_acreditada === false || vencida) ? 'no' : (aviso ? 'aviso' : (r.empresa_acreditada == null && !r.vigencia_acreditacion ? 'neutro' : ''));
+    const pctPlat = [r.pct_contratista != null ? `contratista ${String(r.pct_contratista).replace('.', ',')} %` : '', r.pct_doc_general != null ? `doc. trabajadores ${String(r.pct_doc_general).replace('.', ',')} %` : '', r.pct_doc_mensual != null ? `doc. mensuales ${String(r.pct_doc_mensual).replace('.', ',')} %` : ''].filter(Boolean).join(' · ');
+    const detalle = abierta ? `<div class="detalle">
+        <div class="linea">Cumplimiento calculado: <b>${p === null ? '—' : String(p).replace('.', ',') + ' %'}</b>${c ? ` (${c.ok} de ${c.n} documentos vigentes)` : ''}</div>
+        ${pctPlat ? `<div class="linea">Informa la plataforma: ${pctPlat} <i>(calculado por la plataforma; puede contar otros documentos)</i></div>` : ''}
+        ${r.observacion ? `<div class="linea">Observación: ${escapeHTML(r.observacion)}</div>` : ''}
+        <div class="linea">${r.trabajadores_activos != null ? plural(r.trabajadores_activos, 'trabajador activo', 'trabajadores activos') + ' en la plataforma' : ''}${c ? (r.trabajadores_activos != null ? ' · ' : '') + plural(c.ruts.size, 'trabajador', 'trabajadores') + ' en el tablero' : ''}</div>
+        <div class="linea ${vieja ? 'vieja' : ''}">Revisada el ${fmtFecha(fechaChile(r.revisado_en))} (${dias === 0 ? 'hoy' : 'hace ' + plural(dias, 'día', 'días')})</div>
+      </div>` : '';
+    const etiqueta = `${r.plataforma}: ${abierta ? 'ocultar' : 'ver'} detalle`;
+    return `<div class="plat-card ${claseCard}" role="button" tabindex="0" aria-expanded="${abierta}" aria-label="${escapeHTML(etiqueta)}"
+        onclick="alternarTarjeta(${r.plataforma_id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();alternarTarjeta(${r.plataforma_id})}">
+      <div class="cab"><h3>${escapeHTML(r.plataforma)}<span class="flecha">${abierta ? '▴' : '▾'}</span></h3><span class="pct" style="color:${colorPct}" title="Documentos vigentes (cálculo del tablero)">${p === null ? '—' : String(p).replace('.', ',') + ' %'}</span></div>
+      <div class="linea">Acreditada: <b style="color:${r.empresa_acreditada === false ? 'var(--st-atrasado)' : 'var(--ink)'}">${acred}</b>${fechaTxt ? ` · <span class="${cls}">${fechaTxt}</span>` : ''}</div>
+      ${vieja && !abierta ? `<div class="linea vieja">Sin revisar hace ${plural(dias, 'día', 'días')}</div>` : ''}
+      ${detalle}
     </div>`;
   }).join('')}</div>`;
+}
+function alternarTarjeta(id){
+  if(state.tarjetasAbiertas.has(id)) state.tarjetasAbiertas.delete(id); else state.tarjetasAbiertas.add(id);
+  const el = document.getElementById('plat-cards');
+  if(el){ el.outerHTML = tarjetasHTML(); const t = document.querySelector(`#plat-cards [onclick="alternarTarjeta(${id})"]`); if(t) t.focus({ preventScroll: true }); }
 }
 function matrizHTML(){
   const plats = plataformasVisibles();
@@ -525,7 +555,7 @@ function prontoHTML(){
       <td>${textoVence(d)}</td>
       <td><b>${escapeHTML(d.nombre)}</b> <span class="rut">${fmtRut(d.rut)}</span></td>
       <td>${escapeHTML(d.plataforma)}</td>
-      <td style="white-space:normal;min-width:240px;">${escapeHTML(d.documento)}</td>
+      <td style="white-space:normal;min-width:240px;">${escapeHTML(d.documento)}${d.motivo_rechazo ? `<span class="motivo">Motivo de rechazo: ${escapeHTML(d.motivo_rechazo)}</span>` : ''}</td>
     </tr>`).join('')}
   </table></div>`;
 }
@@ -542,10 +572,10 @@ function modalHTML(){
       <p class="page-sub">${fmtRut(m.rut)} · ${escapeHTML(docs[0].plataforma)} · revisada el ${fmtFecha(fechaChile(r.revisado_en))}</p>
       <p style="margin:12px 0 6px;">${apto(c) ? badge('vigente', 'Apto para permiso con este cliente') : badge('sin_vigente', 'No apto para permiso con este cliente')}</p>
       <div style="margin-top:8px;">${docs.map(d => `<div class="doc-fila">
-        <span>${escapeHTML(d.documento)}</span>
-        <span class="der">${badge(d.estado, d.estado === 'por_vencer' ? textoDias(d.dias_restantes) : null)}<br><span class="dias-label">${d.vigencia ? (d.estado === 'sin_vigente' ? 'Venció el ' : 'Vigencia: ') + fmtFecha(d.vigencia) : (d.vigencia_anterior ? 'Última vigencia conocida: ' + fmtFecha(d.vigencia_anterior) : (d.estado === 'en_revision' ? 'Subido, sin visar' : 'Sin archivo en la plataforma'))}</span></span>
+        <span>${escapeHTML(d.documento)}${d.motivo_rechazo ? `<span class="motivo">Motivo de rechazo: ${escapeHTML(d.motivo_rechazo)}</span>` : ''}</span>
+        <span class="der">${badge(d.estado, d.estado === 'por_vencer' ? textoDias(d.dias_restantes) : null)}<br><span class="dias-label">${d.vigencia ? (d.estado === 'sin_vigente' ? 'Venció el ' : 'Vigencia: ') + fmtFecha(d.vigencia) : (d.vigencia_anterior ? 'Última vigencia conocida: ' + fmtFecha(d.vigencia_anterior) : (d.estado === 'en_revision' ? 'Subido, sin visar' : (d.motivo_rechazo ? 'Rechazado en la plataforma' : 'Sin archivo en la plataforma')))}</span></span>
       </div>`).join('')}</div>
-      <p class="dias-label" style="margin-top:12px;">«Sin documento vigente»: la plataforma no muestra un archivo vigente. Puede que falte, que haya vencido o que lo hayan rechazado; la plataforma no permite distinguirlo. Revisa sus notificaciones.</p>
+      <p class="dias-label" style="margin-top:12px;">«Sin documento vigente»: la plataforma no muestra un archivo vigente. Puede que falte, que haya vencido o que lo hayan rechazado; la plataforma no siempre permite distinguirlo. Si la plataforma informa el motivo de un rechazo, aparece bajo el documento.</p>
     </div>
   </div>`;
 }
