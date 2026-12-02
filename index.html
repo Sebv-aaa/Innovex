@@ -4,22 +4,29 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Innovex — Adquisiciones</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js" integrity="sha384-Rj26LVGvoeRVR6+mwQmFfcR3QOBEwT+ZmuCWpuiqeTzJpCs0ER4ITAWGb4Hiy3Ok" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous"></script>
 <style>
+  /* Colores de Innovex (innovex.cl). Mismos nombres y valores en las tres páginas. */
   :root{
-    --bg:#F5F4EF; --surface:#FFFFFF; --surface-alt:#EFEEE6; --border:#DEDCD1;
-    --ink:#1B2321; --ink-muted:#5C665F; --accent:#1B4B43; --accent-hover:#143A34;
-    --accent-warm:#A6692E; --accent-warm-bg:#F3E6D6;
-    --st-proceso:#6B7563;  --st-proceso-bg:#EEF0EC;
+    --marca:#F1C11A; --marca-hover:#DDAE0B; --marca-suave:#FFF6D6; --negro:#111111;
+    --bg:#F7F7F7; --surface:#FFFFFF; --surface-alt:#F0F0F0; --border:#DDDDDD;
+    --ink:#333333; --ink-muted:#666666; --accent:#111111; --accent-hover:#000000;
+    --foco:#111111;
+    --accent-warm:#8A5A00; --accent-warm-bg:#FFF6D6;
+    /* Colores de estado: distintos del amarillo de marca */
+    --st-proceso:#6E6E6E;  --st-proceso-bg:#EFEFEF;
     --st-transito:#2E5C8A; --st-transito-bg:#E7EEF5;
-    --st-aduana:#A6761D;   --st-aduana-bg:#F5EEDD;
-    --st-destino:#1B4B43;  --st-destino-bg:#E4EEEC;
+    --st-aduana:#8A5A00;   --st-aduana-bg:#F6ECD9;
     --st-recibido:#2F6B3A; --st-recibido-bg:#E7F0E8;
     --st-atrasado:#A6332F; --st-atrasado-bg:#F6E5E4;
-    --font-display: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', serif;
-    --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --st-destino:#1B4B43;  --st-destino-bg:#E4EEEC;
+    --font-display: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
     --font-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    --font-ui: 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   }
   *{box-sizing:border-box;}
   html,body{margin:0;padding:0;}
@@ -28,33 +35,48 @@
   .center-loading{ display:flex;align-items:center;justify-content:center;height:100vh; color:var(--ink-muted); font-family:var(--font-display); font-size:18px; }
   .login-box{ background:var(--surface); border:1px solid var(--border); border-radius:6px; padding:36px 34px; width:100%; max-width:380px; text-align:left; }
 
-  .topbar{ padding:24px 40px 0; border-bottom:1px solid var(--border); background:var(--surface); }
-  .topbar-inner{ display:flex; flex-direction:column; gap:16px; max-width:1280px; margin:0 auto; padding-bottom:18px; }
-  .topbar-row1{ display:flex; justify-content:space-between; align-items:flex-start; gap:24px; flex-wrap:wrap; }
-  .account-menu-wrap{ position:relative; }
+  .login-logo{ display:block; height:44px; width:auto; margin:0 0 18px; }
+  .login-box .page-title{ font-size:22px; }
+
+  /* Cabecera negra con el logo blanco */
+  .topbar{ --foco:var(--marca); padding:18px 40px 0; background:var(--negro); color:#fff; }
+  .topbar-inner{ display:flex; flex-direction:column; gap:16px; max-width:1280px; margin:0 auto; padding-bottom:16px; }
+  .topbar-row1{ display:flex; justify-content:space-between; align-items:center; gap:24px; }
+  .marca-area{ display:flex; align-items:center; gap:18px; min-width:0; }
+  .logo-top{ display:block; height:34px; width:auto; flex:0 0 auto; }
+  .area-txt{ border-left:1px solid #444; padding-left:18px; min-width:0; }
+  .topbar .page-title{ color:#fff; font-size:22px; margin:0; }
+  .topbar .page-sub{ color:#BDBDBD; }
+  .account-menu-wrap{ position:relative; flex:0 0 auto; }
   .account-menu-btn{ font-size:18px; line-height:1; padding:6px 10px; }
+  .topbar .account-menu-btn{ color:#fff; border-color:#555; background:transparent; border-radius:4px; cursor:pointer; }
+  .topbar .account-menu-btn:hover{ border-color:var(--marca); color:var(--marca); }
+  .topbar .account-menu-dropdown{ color:var(--ink); --foco:#111111; }
+  .topbar :focus-visible{ outline:2px solid var(--foco); outline-offset:2px; }
   .account-menu-dropdown{ position:absolute; top:calc(100% + 6px); right:0; background:var(--surface); border:1px solid var(--border); border-radius:6px; box-shadow:0 8px 20px rgba(0,0,0,0.12); min-width:190px; padding:6px; z-index:30; display:flex; flex-direction:column; }
   .account-menu-item{ display:block; width:100%; text-align:left; background:none; border:none; padding:9px 12px; font-size:13.5px; color:var(--ink); border-radius:4px; cursor:pointer; font-family:var(--font-ui); text-decoration:none; }
   .account-menu-item:hover{ background:var(--surface-alt); }
-  .page-title{ font-family:var(--font-display); font-size:26px; font-weight:600; margin:0 0 4px 0; letter-spacing:-0.01em; }
+  .page-title{ font-family:var(--font-display); font-size:26px; font-weight:700; margin:0 0 4px 0; letter-spacing:-0.01em; color:var(--negro); }
   .page-sub{ color:var(--ink-muted); font-size:13px; margin:0; }
   .live-dot{ display:inline-block; width:7px; height:7px; border-radius:50%; margin-left:6px; vertical-align:middle; }
   .live-dot.on{ background:var(--st-recibido); }
   .live-dot.off{ background:var(--ink-muted); }
   .stats-row{ display:flex; gap:22px; flex-wrap:wrap; justify-content:center; }
-  .stat-chip{ border-left:3px solid var(--accent); padding-left:10px; min-width:90px; }
+  /* Contadores sobre la cabecera negra: tonos más claros para que el borde se vea sobre el negro */
+  .stats-row{ --st-atrasado:#E0645F; --st-transito:#6FA0D0; --accent-warm:#D9A441; }
+  .stat-chip{ border-left:3px solid #8C8C8C; padding-left:10px; min-width:90px; }
   .stat-chip.warn{ border-left-color:var(--st-atrasado); }
-  .stat-value{ font-family:var(--font-display); font-size:22px; font-weight:600; line-height:1.1; }
-  .stat-label{ font-size:11.5px; color:var(--ink-muted); margin-top:2px; }
-  button.stat-chip{ background:none; font-family:inherit; text-align:left; cursor:pointer; border-radius:4px; padding:4px 10px 4px 8px; margin:-4px -2px -4px -8px; transition:background 0.12s; }
-  button.stat-chip:hover{ background:var(--surface-alt); }
-  .stat-chip-active{ background:var(--accent) !important; }
-  .stat-chip-active .stat-value, .stat-chip-active .stat-label{ color:#fff; }
+  .stat-value{ font-family:var(--font-display); font-size:22px; font-weight:700; line-height:1.1; color:#fff; }
+  .stat-label{ font-size:11.5px; color:#BDBDBD; margin-top:2px; }
+  button.stat-chip{ background:none; border-top:none; border-right:none; border-bottom:none; color:#fff; font-family:inherit; text-align:left; cursor:pointer; border-radius:4px; padding:4px 10px 4px 8px; margin:-4px -2px -4px -8px; transition:background 0.12s; }
+  button.stat-chip:hover{ background:#262626; }
+  .stat-chip-active{ background:var(--marca) !important; }
+  .stat-chip-active .stat-value, .stat-chip-active .stat-label{ color:var(--negro); }
 
-  .tabs-row{ max-width:1280px; margin:0 auto; display:flex; gap:4px; }
-  .tab-item{ background:none; border:none; padding:10px 4px; margin-right:22px; font-size:14px; font-family:var(--font-ui);
-    color:var(--ink-muted); cursor:pointer; border-bottom:2px solid transparent; }
-  .tab-item.active{ color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  .tabs-row{ max-width:1280px; margin:0 auto; display:flex; gap:4px; flex-wrap:wrap; }
+  .tab-item{ background:none; border:none; padding:10px 4px; margin-right:22px; font-size:14px; font-family:var(--font-ui); color:#BDBDBD; cursor:pointer; border-bottom:3px solid transparent; }
+  .tab-item:hover{ color:#fff; }
+  .tab-item.active{ color:#fff; border-bottom-color:var(--marca); font-weight:600; }
 
   .controls{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:14px 40px; background:var(--surface-alt); border-bottom:1px solid var(--border); }
   .controls-inner{ display:flex; gap:12px; align-items:center; flex-wrap:wrap; max-width:1280px; margin:0 auto; width:100%; }
@@ -67,8 +89,9 @@
   .spacer{ flex:1; }
 
   .btn{ font-family:var(--font-ui); font-size:13.5px; font-weight:500; cursor:pointer; border-radius:4px; padding:9px 16px; border:1px solid transparent; }
-  .btn-primary{ background:var(--accent); color:#fff; }
-  .btn-primary:hover{ background:var(--accent-hover); }
+  .btn-primary{ background:var(--marca); color:var(--negro); font-weight:600; }
+  .btn-primary:hover{ background:var(--marca-hover); }
+  .btn:focus-visible{ outline:2px solid var(--foco); outline-offset:2px; }
   .btn-ghost{ background:transparent; border-color:var(--border); color:var(--ink); }
   .btn-ghost:hover{ border-color:var(--accent); color:var(--accent); }
   .btn-sm{ padding:5px 10px; font-size:12.5px; }
@@ -134,7 +157,7 @@
   .field-note{ font-size:12px; color:var(--accent-warm); background:var(--accent-warm-bg); padding:8px 10px; border-radius:4px; margin-bottom:14px; }
 
   .assistant-toggle{ position:fixed; bottom:24px; right:24px; z-index:40; background:var(--accent); color:#fff; border:none; border-radius:24px;
-    padding:12px 20px; font-family:var(--font-ui); font-size:13.5px; font-weight:600; cursor:pointer; box-shadow:0 6px 18px rgba(27,75,67,0.35); }
+    padding:12px 20px; font-family:var(--font-ui); font-size:13.5px; font-weight:600; cursor:pointer; box-shadow:0 6px 18px rgba(0,0,0,0.30); }
   .assistant-toggle:hover{ background:var(--accent-hover); }
   .assistant-panel{ position:fixed; top:0; right:0; height:100vh; width:390px; max-width:92vw; background:var(--surface); border-left:1px solid var(--border);
     z-index:45; display:flex; flex-direction:column; box-shadow:-8px 0 24px rgba(0,0,0,0.10); }
@@ -160,6 +183,14 @@
 
   @media (max-width:760px){
     .topbar, .controls, .main{ padding-left:18px; padding-right:18px; }
+    .topbar{ padding-top:14px; }
+    .marca-area{ gap:12px; }
+    .logo-top{ height:26px; }
+    .area-txt{ padding-left:12px; }
+    .topbar .page-title{ font-size:17px; }
+    .topbar .page-sub{ display:none; }
+    .tabs-row{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+    .tab-item{ margin-right:10px; font-size:13px; white-space:nowrap; flex:0 0 auto; }
     .row-item{ flex-wrap:wrap; }
     .col-nombre, .col-proveedor{ flex:1 1 100%; }
     .col-ubicacion, .col-destino, .col-categoria, .col-cantidad, .col-monto, .col-estado, .col-fecha, .col-acciones{ flex:1 1 45%; }
@@ -205,6 +236,12 @@ const AREAS_SUGERIDAS = ['Adquisiciones','Bodega','Logística','Mantenimiento','
 const MESES = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const DEFAULT_TC = 930;
 
+// «Inicio» del menú de las tres páginas lleva aquí. Con ?inicio=1 se muestra siempre el
+// selector de áreas, aunque la persona tenga una sola (sin el parámetro, con una sola área
+// se entra directo a su página, como antes).
+const URL_INICIO = './index.html?inicio=1';
+const PIDE_INICIO = new URLSearchParams(window.location.search).get('inicio') === '1';
+
 // Destinos posibles de la pantalla selectora (cada área tiene su página).
 // url:null significa "quedarse en esta misma página" (Adquisiciones).
 const TODOS_LOS_DESTINOS = [
@@ -222,6 +259,7 @@ const STATUS_META = {
 };
 
 let state = {
+  pedirSelector: PIDE_INICIO, // true mientras no se elija un área (viene de «Inicio»)
   vista: 'pedidos', // 'pedidos' | 'inventario'
   session: null, loginError: null, loginLoading: false,
   toast: null, loadError: null,
@@ -483,8 +521,9 @@ function loginScreenHTML(){
   return `
   <div class="center-loading" style="flex-direction:column;">
     <div class="login-box">
-      <h1 class="page-title" style="margin-bottom:4px;">Innovex</h1>
-      <p class="page-sub" style="margin-bottom:24px;">Adquisiciones — Pedidos e Inventario</p>
+      <img class="login-logo" src="img/logo-negro.png" alt="Innovex" width="173" height="44">
+      <h1 class="page-title" style="margin-bottom:4px;">Adquisiciones</h1>
+      <p class="page-sub" style="margin-bottom:24px;">Pedidos e Inventario</p>
       ${state.loginError ? `<div class="field-note" style="background:var(--st-atrasado-bg);color:var(--st-atrasado);margin-bottom:14px;">${escapeHTML(state.loginError)}</div>` : ''}
       <div class="form-field full" style="margin-bottom:12px;">
         <label>Correo</label>
@@ -554,14 +593,17 @@ function elegirDestino(area){
   if(!destino) return;
   if(destino.url){ window.location.href = destino.url; return; }
   state.destinoElegido = area;
+  state.pedirSelector = false;
+  // Se quita ?inicio=1 de la dirección: al recargar se entra como siempre.
+  if(PIDE_INICIO){ try{ history.replaceState(null, '', window.location.pathname); }catch(e){} }
   cargarTodo();
 }
 function destinoSelectorHTML(){
   return `
   <div class="center-loading" style="flex-direction:column;gap:18px;">
     <div style="text-align:center;">
-      <h1 class="page-title" style="margin-bottom:4px;">Innovex</h1>
-      <p class="page-sub">¿A dónde quieres entrar?</p>
+      <img class="login-logo" src="img/logo-negro.png" alt="Innovex" width="173" height="44" style="margin:0 auto 14px;">
+      <h1 class="page-title" style="font-size:22px;margin:0;">¿A dónde quieres entrar?</h1>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:340px;">
       ${state.destinosDisponibles.map(d=>`
@@ -1969,12 +2011,12 @@ function exportarModalHTML(){
 
 function render(){
   if(!state.session){ document.getElementById('app').innerHTML = loginScreenHTML(); return; }
-  if(state.destinosDisponibles && state.destinosDisponibles.length > 1 && !state.destinoElegido){
-    document.getElementById('app').innerHTML = destinoSelectorHTML();
-    return;
-  }
   if(state.destinosDisponibles && state.destinosDisponibles.length === 0){
     document.getElementById('app').innerHTML = sinAccesoHTML();
+    return;
+  }
+  if(state.destinosDisponibles && (state.destinosDisponibles.length > 1 || state.pedirSelector) && !state.destinoElegido){
+    document.getElementById('app').innerHTML = destinoSelectorHTML();
     return;
   }
   if(state.loadError){
@@ -2044,19 +2086,21 @@ function render(){
     <div class="topbar">
       <div class="topbar-inner">
         <div class="topbar-row1">
-          <div>
-            <h1 class="page-title">${esPedidos ? 'Seguimiento de Pedidos' : 'Inventario'}</h1>
-            <p class="page-sub">Innovex</p>
+          <div class="marca-area">
+            <img class="logo-top" src="img/logo-blanco.png" alt="Innovex" width="133" height="34">
+            <div class="area-txt">
+              <h1 class="page-title">${esPedidos ? 'Seguimiento de Pedidos' : 'Inventario'}</h1>
+            </div>
           </div>
           <div class="account-menu-wrap">
-            <button class="btn-ghost btn-sm account-menu-btn" onclick="toggleAccountMenu()" aria-label="Menú de cuenta">☰</button>
+            <button type="button" class="btn-sm account-menu-btn" onclick="toggleAccountMenu()" aria-label="Menú de cuenta" aria-expanded="${state.showAccountMenu}">☰</button>
             ${state.showAccountMenu ? `
               <div style="position:fixed;inset:0;z-index:29;" onclick="state.showAccountMenu=false; render();"></div>
               <div class="account-menu-dropdown">
                 <span class="dias-label" style="padding:6px 12px 8px;border-bottom:1px solid var(--border);margin-bottom:4px;display:block;">${escapeHTML(state.session.user.email)}</span>
-                ${state.destinosDisponibles && state.destinosDisponibles.length > 1 ? `<button class="account-menu-item" onclick="state.showAccountMenu=false; state.destinoElegido=null; render();">Cambiar de área</button>` : ''}
-                ${state.destinosDisponibles && state.destinosDisponibles.some(d=>d.area==='subcontrataciones') ? `<a href="./subcontrataciones.html" class="account-menu-item">Subcontrataciones →</a>` : ''}
-                <button class="account-menu-item" onclick="state.showAccountMenu=false; handleLogout();">Cerrar sesión</button>
+                <a href="${URL_INICIO}" class="account-menu-item">Inicio</a>
+                <button type="button" class="account-menu-item" onclick="actualizarDatos()">Actualizar datos</button>
+                <button type="button" class="account-menu-item" onclick="state.showAccountMenu=false; handleLogout();">Cerrar sesión</button>
               </div>
             ` : ''}
           </div>
@@ -2170,11 +2214,11 @@ async function cargarTodo(){
     await cargarRol();
     await cargarDestinos();
 
-    if(state.destinosDisponibles.length > 1 && !state.destinoElegido){
+    if(state.destinosDisponibles.length === 0){
       render();
       return;
     }
-    if(state.destinosDisponibles.length === 0){
+    if((state.destinosDisponibles.length > 1 || state.pedirSelector) && !state.destinoElegido){
       render();
       return;
     }
@@ -2195,6 +2239,20 @@ async function cargarTodo(){
     state.loadError = 'No se pudo conectar con la base de datos (' + (e && e.message ? e.message : 'error desconocido') + '). Revisa la conexión e inténtalo de nuevo.';
   }
   render();
+}
+async function actualizarDatos(){
+  state.showAccountMenu = false;
+  state.toast = 'Actualizando…'; render();
+  try{
+    state.pedidos = await apiGetPedidos();
+    state.insumos = await apiGetInsumos();
+    if(state.pedidosEliminados) await cargarPedidosEliminados();
+    state.toast = 'Datos actualizados';
+  }catch(e){
+    state.toast = 'No se pudo actualizar (' + (e && e.message ? e.message : 'error desconocido') + ')';
+  }
+  render();
+  setTimeout(()=>{ state.toast = null; render(); }, 2600);
 }
 async function init(){
   const { data: { session } } = await supabaseClient.auth.getSession();
