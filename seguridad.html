@@ -411,7 +411,7 @@ async function handleLogin(){
 }
 async function handleLogout(){ await supabaseClient.auth.signOut(); limpiarEstado(); render(); }
 function limpiarEstado(){
-  state.session = null; state.acceso = false; state.revisiones = []; state.docs = []; state.nomina = new Map();
+  state.session = null; state.acceso = false; state.revisiones = []; state.docs = []; state.nomina = new Map(); state.docsFuera = []; state.nominaFalla = false;
   state.modal = null; state.showAccountMenu = false; state.tab = 'matriz'; state.rep = { plataforma: '', area: '', foco: null };
   state.contador = null;
 }
@@ -447,11 +447,16 @@ async function cargarDatos(){
   const [revs, docs, nomina] = await withTimeout(Promise.all([
     leerTodo('seg_ultima_revision', ['plataforma']),
     leerTodo('seg_vigencias_actuales', ['plataforma_id', 'rut', 'documento']),
-    leerTodo('seg_nomina', ['rut']).catch(() => [])   // la nómina solo se usa en el reporte
+    leerTodo('seg_nomina', ['rut']).catch(() => [])   // nómina: áreas del reporte y quién se muestra
   ]), 20000);
   docs.forEach(d => { if(ESTADO_ANTIGUO[d.estado]) d.estado = ESTADO_ANTIGUO[d.estado]; });
-  state.revisiones = revs; state.docs = docs;
+  state.revisiones = revs;
   state.nomina = new Map(nomina.map(n => [n.rut, n]));
+  // Solo se muestran los trabajadores que están en la nómina de Innovex. Los demás quedan aparte
+  // (lista para revisar en el Reporte). Si la nómina no se pudo leer, se muestran todos.
+  state.nominaFalla = state.nomina.size === 0;
+  state.docs = state.nominaFalla ? docs : docs.filter(d => state.nomina.has(d.rut));
+  state.docsFuera = state.nominaFalla ? [] : docs.filter(d => !state.nomina.has(d.rut));
 }
 async function arrancar(){
   state.cargando = true; render();
@@ -953,10 +958,12 @@ function reporteHTML(){
       ${platsTabla.map(p => celdaPct(resumir(da.filter(d => d.plataforma_id === p.plataforma_id)))).join('')}
       ${platSel ? '' : celdaPct(resumir(da))}</tr>`;
   };
-  const sinArea = coincideArea(SIN_AREA, f.area, g) ? [...(areas.get(SIN_AREA) || [])].map(r => {
-    const ds = docsPlat.filter(d => d.rut === r);
+  // Trabajadores que están en plataformas pero no en la nómina (no se cuentan en el tablero)
+  const fuera = (state.docsFuera || []).filter(d => !f.plataforma || String(d.plataforma_id) === f.plataforma);
+  const sinArea = f.area ? [] : [...new Set(fuera.map(d => d.rut))].map(r => {
+    const ds = fuera.filter(d => d.rut === r);
     return { rut: r, nombre: ds[0].nombre, plats: [...new Set(ds.map(d => d.plataforma))].join(', ') };
-  }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) : [];
+  }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const conTrab = new Set(docsPlat.map(d => areaDe(d.rut)));
   const areasNomina = f.area ? [] : [...new Set([...state.nomina.values()].map(n => nombreArea(n.area)))].filter(a => !conTrab.has(a)).sort((a, b) => a.localeCompare(b, 'es'));
   return `
@@ -986,7 +993,7 @@ function reporteHTML(){
     </table></div>` : `<div class="empty-state">Sin trabajadores con este filtro.</div>`}
     ${areasNomina.length ? `<p class="dias-label" style="margin-top:8px;">Áreas de la nómina sin trabajadores en ${platSel ? 'esta plataforma' : 'estas plataformas'}: ${areasNomina.map(escapeHTML).join(', ')}.</p>` : ''}
     ${sinArea.length ? `<p class="rep-sec">Trabajadores en plataformas que no están en la nómina (${sinArea.length})</p>
-      <p class="dias-label" style="margin:0 0 10px;">Pueden ser personas que ya no trabajan en Innovex y siguen activas en la plataforma del cliente, o un RUT distinto. Conviene revisarlos.</p>
+      <p class="dias-label" style="margin:0 0 10px;">No se cuentan en el tablero (contadores, porcentajes ni tablas). Pueden ser personas que ya no trabajan en Innovex y siguen activas en la plataforma del cliente, o un RUT distinto. Conviene revisarlos.</p>
       <div class="tabla-wrap"><table class="mx"><tr><th class="n">Trabajador</th><th>Plataformas</th></tr>
         ${sinArea.map(s => `<tr><td class="n"><b>${escapeHTML(s.nombre)}</b> <span class="rut">${fmtRut(s.rut)}</span></td><td>${escapeHTML(s.plats)}</td></tr>`).join('')}
       </table></div>` : ''}
@@ -1050,6 +1057,7 @@ function mainHTML(){
     <div class="controls"><div class="controls-inner" id="controles">${controlesHTML()}</div></div>
     <div class="main">
       ${state.loadError ? `<div class="field-note" style="background:var(--st-atrasado-bg);color:var(--st-atrasado);">${escapeHTML(state.loadError)} <button type="button" class="link-btn" onclick="arrancar()">Reintentar</button></div>` : ''}
+      ${state.nominaFalla && state.docs.length ? `<div class="field-note">No se pudo leer la nómina: se muestran todos los trabajadores de las plataformas, también los que no están en la nómina. <button type="button" class="link-btn" onclick="arrancar()">Reintentar</button></div>` : ''}
       ${state.contador ? '' : `<div class="info-banner">Los datos vienen de la última revisión de cada plataforma. Un documento renovado en la plataforma seguirá apareciendo como «por vencer» hasta la próxima revisión.</div>`}
       ${state.tab === 'pronto' ? '' : `${tituloSeccion('Resumen de documentos', 'Presiona un número para ver esos documentos.', 'no-print')}
       <div class="contadores" id="contadores" role="group" aria-label="Resumen de documentos por estado">${contadoresHTML()}</div>`}
