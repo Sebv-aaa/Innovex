@@ -67,6 +67,10 @@
   .contador.activo .cnt-txt{ color:var(--ink); font-weight:600; }
   .cnt-gris{ --c:var(--st-proceso); } .cnt-rojo{ --c:var(--st-atrasado); } .cnt-ambar{ --c:var(--st-aduana); }
   .cnt-azul{ --c:var(--st-transito); } .cnt-verde{ --c:var(--st-recibido); }
+  /* Títulos de sección */
+  .sec-cab{ margin:0 0 10px; }
+  .sec-tit{ font-family:var(--font-display); font-size:17px; font-weight:700; color:var(--negro); margin:0; line-height:1.3; }
+  .sec-ayuda{ font-size:12.5px; color:var(--ink-muted); margin:2px 0 0; }
   .lista-cab{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; margin:0 0 10px; }
   .lista-cab h2{ font-family:var(--font-display); font-size:18px; margin:0; color:var(--negro); }
 
@@ -250,6 +254,7 @@
     .tabs-row{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
     .tab-item{ margin-right:10px; font-size:13px; white-space:nowrap; flex:0 0 auto; }
     .contadores{ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; }
+    .sec-tit{ font-size:16px; }
     .cnt-num{ font-size:21px; }
     .modal{ padding:20px 18px; }
     .doc-fila{ flex-wrap:wrap; }
@@ -640,16 +645,20 @@ function matrizHTML(){
   const plats = plataformasVisibles();
   const ws = trabajadoresFiltrados();
   if(!state.revisiones.length) return `<div class="empty-state">Todavía no hay revisiones de plataformas.</div>`;
-  if(!ws.length) return `<div class="empty-state">Ningún trabajador coincide con los filtros.</div>`;
-  return `<div class="tabla-wrap tabla-alta"><table class="mx">
+  const cab = tituloSeccion('Vigencias por trabajador', 'Presiona una celda para ver los documentos del trabajador en esa plataforma. En verde: apto para un permiso de trabajo con ese cliente; «no está»: no está acreditado en esa plataforma.');
+  if(!ws.length) return cab + `<div class="empty-state">Ningún trabajador coincide con los filtros.</div>`;
+  return cab + `<div class="tabla-wrap tabla-alta"><table class="mx">
     <tr><th class="n">Trabajador</th>${plats.map(p => `<th class="c">${escapeHTML(p.plataforma)}</th>`).join('')}</tr>
     ${ws.map(w => `<tr><td class="n"><b>${escapeHTML(w.nombre)}</b><br><span class="rut">${fmtRut(w.rut)}</span></td>${plats.map(p => {
       if(!w.plats.has(p.plataforma_id)) return `<td class="c"><span class="no-esta">no está</span></td>`;
       const [est, txt, det] = resumenCelda(docsDe(w.rut, p.plataforma_id));
       return `<td class="c"><button type="button" class="celda" onclick='abrirDetalle(${escapeHTML(JSON.stringify(w.rut))}, ${p.plataforma_id})' title="Ver documentos">${badge(est, txt)}${det ? `<small>${escapeHTML(det)}</small>` : ''}</button></td>`;
     }).join('')}</tr>`).join('')}
-  </table></div>
-  <p class="dias-label" style="margin-top:10px;">Cada celda resume al trabajador en esa plataforma: en verde está apto para un permiso de trabajo con ese cliente. «No está» = no está acreditado en esa plataforma. Haz clic en una celda para ver sus documentos.</p>`;
+  </table></div>`;
+}
+// Título de una sección con su línea de ayuda
+function tituloSeccion(titulo, ayuda, clase){
+  return `<div class="sec-cab ${clase || ''}"><h2 class="sec-tit">${escapeHTML(titulo)}</h2>${ayuda ? `<p class="sec-ayuda">${escapeHTML(ayuda)}</p>` : ''}</div>`;
 }
 function filasPronto(){
   const f = state.pronto;
@@ -669,14 +678,14 @@ function textoVence(d){
 }
 function prontoHTML(){
   const filas = filasPronto();
-  if(!filas.length) return `<div class="empty-state">No hay documentos por vencer${state.pronto.plataforma ? ' en esta plataforma' : ''}.</div>`;
-  return `<p class="dias-label" style="margin:0 0 10px;">${plural(filas.length, 'documento', 'documentos')}, del más urgente al menos urgente. Cada fila es un documento en una plataforma: si vence en dos plataformas, aparece dos veces, cada una con su fecha.</p>
-  <div class="tabla-wrap"><table class="mx">
-    <tr><th>Situación</th><th>Vence</th><th>Trabajador</th><th>Plataforma</th><th>Documento</th></tr>
+  if(!filas.length) return tituloSeccion('Próximos vencimientos', '') + `<div class="empty-state">No hay documentos por vencer${state.pronto.plataforma ? ' en esta plataforma' : ''}.</div>`;
+  return tituloSeccion('Próximos vencimientos', `${plural(filas.length, 'documento', 'documentos')}, del más urgente al menos urgente. Cada fila es un documento en una plataforma: si vence en dos plataformas, aparece dos veces, cada una con su fecha.`) + `
+  <div class="tabla-wrap tabla-alta"><table class="mx">
+    <tr><th class="n">Trabajador</th><th>Situación</th><th>Vence</th><th>Plataforma</th><th>Documento</th></tr>
     ${filas.map(d => `<tr>
+      <td class="n"><b>${escapeHTML(d.nombre)}</b><br><span class="rut">${fmtRut(d.rut)}</span></td>
       <td>${badge(d.estado, d.estado === 'por_vencer' ? textoDias(d.dias_restantes) : null)}</td>
       <td>${textoVence(d)}</td>
-      <td><b>${escapeHTML(d.nombre)}</b> <span class="rut">${fmtRut(d.rut)}</span></td>
       <td>${escapeHTML(d.plataforma)}</td>
       <td style="white-space:normal;min-width:240px;">${escapeHTML(d.documento)}${d.motivo_rechazo ? `<span class="motivo">Motivo de rechazo: ${escapeHTML(d.motivo_rechazo)}</span>` : ''}</td>
     </tr>`).join('')}
@@ -1041,9 +1050,10 @@ function mainHTML(){
     <div class="controls"><div class="controls-inner" id="controles">${controlesHTML()}</div></div>
     <div class="main">
       ${state.loadError ? `<div class="field-note" style="background:var(--st-atrasado-bg);color:var(--st-atrasado);">${escapeHTML(state.loadError)} <button type="button" class="link-btn" onclick="arrancar()">Reintentar</button></div>` : ''}
-      <div class="contadores" id="contadores" role="group" aria-label="Documentos por estado">${contadoresHTML()}</div>
       ${state.contador ? '' : `<div class="info-banner">Los datos vienen de la última revisión de cada plataforma. Un documento renovado en la plataforma seguirá apareciendo como «por vencer» hasta la próxima revisión.</div>`}
-      ${state.tab === 'reporte' || state.contador ? '' : tarjetasHTML()}
+      ${state.tab === 'pronto' ? '' : `${tituloSeccion('Resumen de documentos', 'Presiona un número para ver esos documentos.', 'no-print')}
+      <div class="contadores" id="contadores" role="group" aria-label="Resumen de documentos por estado">${contadoresHTML()}</div>`}
+      ${state.tab === 'matriz' && !state.contador && state.revisiones.length ? `${tituloSeccion('Acreditación y cumplimiento por plataforma', 'Presiona una plataforma para ver el detalle.')}${tarjetasHTML()}` : ''}
       <div id="contenido">${contenidoHTML()}</div>
     </div>
     ${state.modal ? modalHTML() : ''}`;
