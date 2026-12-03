@@ -130,7 +130,12 @@
   .plat-card.aviso{ border-left-color:var(--st-aduana); }
   .plat-card .cab{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
   .plat-card h3{ font-family:var(--font-display); font-size:14.5px; margin:0; line-height:1.25; }
+  .plat-card .pcts{ display:flex; gap:18px; margin:6px 0 2px; }
+  .plat-card .pct-item{ display:flex; flex-direction:column; line-height:1.15; }
+  .plat-card .pct-lbl{ font-size:11px; color:var(--ink-muted); }
   .plat-card .pct{ font-family:var(--font-display); font-size:18px; font-weight:600; white-space:nowrap; }
+  .plat-card .pct-vacio{ font-family:var(--font-ui); font-size:13px; font-weight:400; line-height:1.6; }
+  .plat-card .calc{ font-size:11px; color:var(--ink-muted); font-style:italic; }
   .plat-card .linea{ font-size:12px; color:var(--ink-muted); margin-top:3px; }
   .plat-card .vieja{ color:var(--st-atrasado); font-weight:600; }
   .plat-card .acred-pronto{ color:var(--st-aduana); font-weight:600; }
@@ -300,7 +305,7 @@ let state = {
   session: null, loginError: null, loginLoading: false,
   cargando: true, loadError: null, acceso: false,
   tab: 'matriz',
-  revisiones: [], docs: [], nomina: new Map(),
+  revisiones: [], docs: [], nomina: new Map(), empresa: new Map(),
   filtros: { texto: '', plataforma: '', estado: '' },
   pronto: { plataforma: '', incluirFaltantes: false },
   rep: { plataforma: '', area: '', foco: null },   // filtros del reporte
@@ -411,7 +416,7 @@ async function handleLogin(){
 }
 async function handleLogout(){ await supabaseClient.auth.signOut(); limpiarEstado(); render(); }
 function limpiarEstado(){
-  state.session = null; state.acceso = false; state.revisiones = []; state.docs = []; state.nomina = new Map(); state.docsFuera = []; state.nominaFalla = false;
+  state.session = null; state.acceso = false; state.revisiones = []; state.docs = []; state.nomina = new Map(); state.docsFuera = []; state.nominaFalla = false; state.empresa = new Map();
   state.modal = null; state.showAccountMenu = false; state.tab = 'matriz'; state.rep = { plataforma: '', area: '', foco: null };
   state.contador = null;
 }
@@ -444,13 +449,16 @@ async function leerTodo(vista, orden){
   }
 }
 async function cargarDatos(){
-  const [revs, docs, nomina] = await withTimeout(Promise.all([
+  const [revs, docs, nomina, empresa] = await withTimeout(Promise.all([
     leerTodo('seg_ultima_revision', ['plataforma']),
     leerTodo('seg_vigencias_actuales', ['plataforma_id', 'rut', 'documento']),
-    leerTodo('seg_nomina', ['rut']).catch(() => [])   // nómina: áreas del reporte y quién se muestra
+    leerTodo('seg_nomina', ['rut']).catch(() => []),   // nómina: áreas del reporte y quién se muestra
+    leerTodo('seg_empresa_actual', ['plataforma_id', 'documento']).catch(() => [])   // documentos de empresa (última lectura)
   ]), 20000);
   docs.forEach(d => { if(ESTADO_ANTIGUO[d.estado]) d.estado = ESTADO_ANTIGUO[d.estado]; });
   state.revisiones = revs;
+  state.empresa = new Map();
+  empresa.forEach(d => { if(!state.empresa.has(d.plataforma_id)) state.empresa.set(d.plataforma_id, []); state.empresa.get(d.plataforma_id).push(d); });
   state.nomina = new Map(nomina.map(n => [n.rut, n]));
   // Solo se muestran los trabajadores que están en la nómina de Innovex. Los demás quedan aparte
   // (lista para revisar en el Reporte). Si la nómina no se pudo leer, se muestran todos.
@@ -597,10 +605,38 @@ function listaContadorHTML(){
   <p class="dias-label" style="margin-top:10px;">Haz clic en un nombre para ver todos sus documentos en esa plataforma.</p>`;
 }
 // Tarjetas de plataforma: cerradas muestran lo esencial; al presionarlas se despliega el detalle.
+// Acreditación de la empresa en una plataforma. Si la plataforma no la informa (ASEM, Pronexo),
+// se calcula con los documentos de empresa leídos: la fecha de vencimiento más próxima de los subidos
+// (sin fecha en la plataforma = subida + 1 año, ya guardado así). Si alguno venció, fue rechazado o
+// no se ha cargado, la empresa queda «No acreditada».
+function acreditacionDe(r){
+  if(r.empresa_acreditada !== null && r.empresa_acreditada !== undefined || r.vigencia_acreditacion){
+    return { acreditada: r.empresa_acreditada, fecha: r.vigencia_acreditacion ? r.vigencia_acreditacion.slice(0, 10) : null, calculada: false, malos: [] };
+  }
+  const docs = state.empresa.get(r.plataforma_id) || [];
+  if(!docs.length) return { acreditada: null, fecha: null, calculada: false, malos: [] };
+  const malos = docs.filter(d => d.estado === 'vencido' || d.estado === 'rechazado' || d.estado === 'falta');
+  if(malos.length){
+    const vencidos = malos.filter(d => d.estado === 'vencido').sort((a, b) => a.vigencia < b.vigencia ? -1 : 1);
+    return { acreditada: false, fecha: vencidos.length ? vencidos[0].vigencia : null, calculada: true, doc: vencidos[0] || malos[0], malos };
+  }
+  const conFecha = docs.filter(d => d.subido && d.vigencia);
+  const prox = conFecha.length ? conFecha.reduce((a, b) => a.vigencia <= b.vigencia ? a : b) : null;
+  return { acreditada: true, fecha: prox ? prox.vigencia : null, calculada: true, doc: prox, malos: [] };
+}
+function textoEstadoEmpresa(d){
+  if(d.estado === 'vencido') return 'venció el ' + fmtFecha(d.vigencia);
+  if(d.estado === 'rechazado') return 'rechazado';
+  if(d.estado === 'falta') return 'sin cargar';
+  if(d.estado === 'en_revision') return 'en revisión' + (d.vigencia ? ', vence el ' + fmtFecha(d.vigencia) : '');
+  return d.vigencia ? 'vence el ' + fmtFecha(d.vigencia) + (d.vigencia_calculada ? ' (subida + 1 año)' : '') : 'sin fecha';
+}
+function colorPct(p){ return p === null ? 'var(--ink-muted)' : (p >= 90 ? 'var(--st-recibido)' : (p >= 70 ? 'var(--st-aduana)' : 'var(--st-atrasado)')); }
+// Tarjetas de plataforma: cerradas muestran lo esencial; al presionarlas se despliega el detalle.
 function tarjetasHTML(){
   if(!state.revisiones.length) return '';
   const hoy = hoyChile();
-  // % calculado por nosotros: documentos vigentes o por vencer / documentos requeridos
+  // % de trabajadores: documentos de trabajadores vigentes o por vencer / documentos exigidos
   const cuenta = new Map();
   state.docs.forEach(d => { const c = cuenta.get(d.plataforma_id) || { ok: 0, n: 0, ruts: new Set() }; c.n++; if(d.estado === 'vigente' || d.estado === 'por_vencer') c.ok++; c.ruts.add(d.rut); cuenta.set(d.plataforma_id, c); });
   return `<div class="plat-cards" id="plat-cards">${state.revisiones.map(r => {
@@ -608,34 +644,49 @@ function tarjetasHTML(){
     const dias = diasEntre(fechaChile(r.revisado_en), hoy);
     const vieja = dias > DIAS_REVISION_ANTIGUA;
     const c = cuenta.get(r.plataforma_id);
-    const p = c && c.n ? Math.round(1000 * c.ok / c.n) / 10 : null;
-    const colorPct = p === null ? 'var(--ink-muted)' : (p >= 90 ? 'var(--st-recibido)' : (p >= 70 ? 'var(--st-aduana)' : 'var(--st-atrasado)'));
-    const acred = r.empresa_acreditada === true ? 'Sí' : (r.empresa_acreditada === false ? 'No' : 'Sin dato');
+    const pT = c && c.n ? Math.round(1000 * c.ok / c.n) / 10 : null;
+    // % de empresa: documentos de empresa vigentes o por vencer / documentos de empresa exigidos
+    const de = state.empresa.get(r.plataforma_id) || [];
+    const okE = de.filter(d => d.estado === 'vigente' || d.estado === 'por_vencer').length;
+    const pE = de.length ? Math.round(1000 * okE / de.length) / 10 : null;
+    const a = acreditacionDe(r);
+    const acred = a.acreditada === true ? 'Sí' : (a.acreditada === false ? 'No' : 'Sin dato');
     let fechaTxt = '', cls = '', aviso = false, vencida = false;
-    if(r.vigencia_acreditacion){
-      const d = diasEntre(hoy, r.vigencia_acreditacion.slice(0, 10));
+    if(a.fecha){
+      const d = diasEntre(hoy, a.fecha);
       const cuando = d < 0 ? 'venció hace ' + plural(-d, 'día', 'días') : (d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'));
       cls = d < 0 ? 'acred-vencida' : (d <= DIAS_AVISO_ACREDITACION ? 'acred-pronto' : '');
       aviso = d <= DIAS_AVISO_ACREDITACION; vencida = d < 0;
-      fechaTxt = `hasta el ${fmtFecha(r.vigencia_acreditacion)} (${cuando})`;
-    } else if(r.empresa_acreditada !== false){
+      fechaTxt = a.acreditada === false && a.calculada ? `${escapeHTML(a.doc.documento)} venció el ${fmtFecha(a.fecha)} (${cuando})` : `hasta el ${fmtFecha(a.fecha)} (${cuando})`;
+    } else if(a.acreditada === false && a.calculada){
+      cls = 'acred-vencida'; fechaTxt = `${escapeHTML(a.doc.documento)} ${textoEstadoEmpresa(a.doc)}`;
+    } else if(a.acreditada !== false){
       fechaTxt = 'sin fecha';
     }
+    if(a.calculada && a.malos.length > 1) fechaTxt += ` y ${plural(a.malos.length - 1, 'otro documento', 'otros documentos')}`;
+    const marcaCalc = a.calculada ? ` <span class="calc" title="Calculada con los documentos de empresa: la fecha de vencimiento más próxima; sin fecha en la plataforma = subida + 1 año. Si un documento venció, fue rechazado o falta, queda «No».">(calculada)</span>` : '';
     // Borde: rojo si no está acreditada o la acreditación venció; amarillo si vence en 30 días o menos; gris si no hay dato
-    const claseCard = (r.empresa_acreditada === false || vencida) ? 'no' : (aviso ? 'aviso' : (r.empresa_acreditada == null && !r.vigencia_acreditacion ? 'neutro' : ''));
+    const claseCard = (a.acreditada === false || vencida) ? 'no' : (aviso ? 'aviso' : (a.acreditada == null && !a.fecha ? 'neutro' : ''));
     const pctPlat = [r.pct_contratista != null ? `contratista ${String(r.pct_contratista).replace('.', ',')} %` : '', r.pct_doc_general != null ? `doc. trabajadores ${String(r.pct_doc_general).replace('.', ',')} %` : '', r.pct_doc_mensual != null ? `doc. mensuales ${String(r.pct_doc_mensual).replace('.', ',')} %` : ''].filter(Boolean).join(' · ');
+    const lecturaE = de.length ? de[0].leido_en : null;
+    const problemasE = de.filter(d => d.estado !== 'vigente').sort((x, y) => (x.vigencia || '9999') < (y.vigencia || '9999') ? -1 : 1);
     const detalle = abierta ? `<div class="detalle">
-        <div class="linea">Cumplimiento calculado: <b>${p === null ? '—' : String(p).replace('.', ',') + ' %'}</b>${c ? ` (${c.ok} de ${c.n} documentos vigentes)` : ''}</div>
+        <div class="linea">Empresa: <b>${pE === null ? 'sin leer' : fmtPct(pE)}</b>${de.length ? ` (${okE} de ${de.length} documentos vigentes; leída el ${fmtFecha(fechaChile(lecturaE))})` : ' — falta leer los documentos de empresa en la plataforma'}</div>
+        ${problemasE.length ? `<div class="linea">Documentos de empresa por atender: ${problemasE.map(d => `${escapeHTML(d.documento)} (${textoEstadoEmpresa(d)})`).join('; ')}</div>` : ''}
+        ${a.calculada && a.acreditada && a.doc ? `<div class="linea">Acreditación calculada con: ${escapeHTML(a.doc.documento)} (${textoEstadoEmpresa(a.doc)})</div>` : ''}
+        <div class="linea">Trabajadores: <b>${pT === null ? '—' : fmtPct(pT)}</b>${c ? ` (${c.ok} de ${c.n} documentos vigentes)` : ''}</div>
         ${pctPlat ? `<div class="linea">Informa la plataforma: ${pctPlat} <i>(calculado por la plataforma; puede contar otros documentos)</i></div>` : ''}
         ${r.observacion ? `<div class="linea">Observación: ${escapeHTML(r.observacion)}</div>` : ''}
         <div class="linea">${r.trabajadores_activos != null ? plural(r.trabajadores_activos, 'trabajador activo', 'trabajadores activos') + ' en la plataforma' : ''}${c ? (r.trabajadores_activos != null ? ' · ' : '') + plural(c.ruts.size, 'trabajador', 'trabajadores') + ' en el tablero' : ''}</div>
         <div class="linea ${vieja ? 'vieja' : ''}">Revisada el ${fmtFecha(fechaChile(r.revisado_en))} (${dias === 0 ? 'hoy' : 'hace ' + plural(dias, 'día', 'días')})</div>
       </div>` : '';
     const etiqueta = `${r.plataforma}: ${abierta ? 'ocultar' : 'ver'} detalle`;
+    const pctHTML = (lbl, p, tit) => `<span class="pct-item" title="${tit}"><span class="pct-lbl">${lbl}</span><span class="pct ${p === null ? 'pct-vacio' : ''}" style="color:${colorPct(p)}">${p === null ? (lbl === 'Empresa' ? 'sin leer' : '—') : fmtPct(p)}</span></span>`;
     return `<div class="plat-card ${claseCard}" role="button" tabindex="0" aria-expanded="${abierta}" aria-label="${escapeHTML(etiqueta)}"
         onclick="alternarTarjeta(${r.plataforma_id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();alternarTarjeta(${r.plataforma_id})}">
-      <div class="cab"><h3>${escapeHTML(r.plataforma)}<span class="flecha">${abierta ? '▴' : '▾'}</span></h3><span class="pct" style="color:${colorPct}" title="Documentos vigentes (cálculo del tablero)">${p === null ? '—' : String(p).replace('.', ',') + ' %'}</span></div>
-      <div class="linea">Acreditada: <b style="color:${r.empresa_acreditada === false ? 'var(--st-atrasado)' : 'var(--ink)'}">${acred}</b>${fechaTxt ? ` · <span class="${cls}">${fechaTxt}</span>` : ''}</div>
+      <h3>${escapeHTML(r.plataforma)}<span class="flecha">${abierta ? '▴' : '▾'}</span></h3>
+      <div class="pcts">${pctHTML('Empresa', pE, 'Documentos de empresa vigentes (cálculo del tablero)')}${pctHTML('Trabajadores', pT, 'Documentos de trabajadores vigentes (cálculo del tablero)')}</div>
+      <div class="linea">Acreditada: <b style="color:${a.acreditada === false ? 'var(--st-atrasado)' : 'var(--ink)'}">${acred}</b>${marcaCalc}${fechaTxt ? ` · <span class="${cls}">${fechaTxt}</span>` : ''}</div>
       ${vieja && !abierta ? `<div class="linea vieja">Sin revisar hace ${plural(dias, 'día', 'días')}</div>` : ''}
       ${detalle}
     </div>`;
@@ -923,14 +974,14 @@ function barrasPlatHTML(g){
 }
 function kpiAcreditacion(){
   const plats = state.rep.plataforma ? state.revisiones.filter(r => String(r.plataforma_id) === state.rep.plataforma) : state.revisiones;
-  const conFecha = plats.filter(r => r.vigencia_acreditacion);
+  const conFecha = plats.map(r => ({ r, a: acreditacionDe(r) })).filter(x => x.a.fecha);
   if(!conFecha.length) return kpiGrande('Acreditación de Innovex', '—', 'Sin fecha en la plataforma');
   const hoy = hoyChile();
-  const r = conFecha.reduce((a, b) => a.vigencia_acreditacion <= b.vigencia_acreditacion ? a : b);
-  const d = diasEntre(hoy, r.vigencia_acreditacion.slice(0, 10));
+  const { r, a } = conFecha.reduce((x, y) => x.a.fecha <= y.a.fecha ? x : y);
+  const d = diasEntre(hoy, a.fecha);
   const cuando = d < 0 ? 'venció hace ' + plural(-d, 'día', 'días') : (d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'));
   const clase = d < 0 ? 'kpi-bajo' : (d <= DIAS_AVISO_ACREDITACION ? 'kpi-med' : '');
-  return kpiGrande(plats.length > 1 ? 'Próxima acreditación por vencer' : 'Acreditación de Innovex', fmtFecha(r.vigencia_acreditacion), `${plats.length > 1 ? escapeHTML(r.plataforma) + ' · ' : ''}${cuando}`, clase);
+  return kpiGrande(plats.length > 1 ? 'Próxima acreditación por vencer' : 'Acreditación de Innovex', fmtFecha(a.fecha), `${plats.length > 1 ? escapeHTML(r.plataforma) + ' · ' : ''}${cuando}${a.calculada ? ' (calculada)' : ''}`, clase);
 }
 function celdaPct(r){
   if(!r || !r.docs) return `<td class="pc"><span class="no-esta">—</span></td>`;
