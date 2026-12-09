@@ -137,7 +137,15 @@
   .plat-card .pct-vacio{ font-family:var(--font-ui); font-size:13px; font-weight:400; line-height:1.6; }
   .plat-card .calc{ font-size:11px; color:var(--ink-muted); font-style:italic; }
   .plat-card .linea{ font-size:12px; color:var(--ink-muted); margin-top:3px; }
-  .plat-card .vieja{ color:var(--st-atrasado); font-weight:600; }
+  .plat-card .vieja{ color:var(--ink-muted); font-size:11px; }
+  .plat-card table.mini{ width:100%; border-collapse:collapse; table-layout:fixed; margin:4px 0 6px; font-size:11px; }
+  .plat-card table.mini th{ text-align:left; font-weight:600; color:var(--ink-muted); border-bottom:1px solid var(--border); padding:2px 4px 2px 0; }
+  .plat-card table.mini td{ padding:2px 4px 2px 0; border-bottom:1px solid var(--border); white-space:nowrap; vertical-align:top; }
+  .plat-card table.mini th:nth-child(2), .plat-card table.mini td:nth-child(2){ width:70px; }
+  .plat-card table.mini th:nth-child(3), .plat-card table.mini td:nth-child(3){ width:66px; }
+  .plat-card table.mini td.doc{ overflow:hidden; text-overflow:ellipsis; }
+  .plat-card table.mini tr.e-vencido td:nth-child(2), .plat-card table.mini tr.e-rechazado td:nth-child(2), .plat-card table.mini tr.e-falta td:nth-child(2){ color:var(--st-atrasado); font-weight:600; }
+  .plat-card table.mini tr.e-en_revision td:nth-child(2), .plat-card table.mini tr.e-por_vencer td:nth-child(2){ color:var(--st-aduana); font-weight:600; }
   .plat-card .acred-pronto{ color:var(--st-aduana); font-weight:600; }
   .plat-card .acred-vencida{ color:var(--st-atrasado); font-weight:600; }
   .plat-card .flecha{ font-size:11px; color:var(--ink-muted); margin-left:4px; }
@@ -657,22 +665,26 @@ function tarjetasHTML(){
       const cuando = d < 0 ? 'venció hace ' + plural(-d, 'día', 'días') : (d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'));
       cls = d < 0 ? 'acred-vencida' : (d <= DIAS_AVISO_ACREDITACION ? 'acred-pronto' : '');
       aviso = d <= DIAS_AVISO_ACREDITACION; vencida = d < 0;
-      fechaTxt = a.acreditada === false && a.calculada ? `${escapeHTML(a.doc.documento)} venció el ${fmtFecha(a.fecha)} (${cuando})` : `hasta el ${fmtFecha(a.fecha)} (${cuando})`;
-    } else if(a.acreditada === false && a.calculada){
-      cls = 'acred-vencida'; fechaTxt = `${escapeHTML(a.doc.documento)} ${textoEstadoEmpresa(a.doc)}`;
+      // Calculada «No»: el detalle de los documentos va en la línea de documentos por atender (sin nombres en la tarjeta cerrada)
+      fechaTxt = a.acreditada === false && a.calculada ? '' : `hasta el ${fmtFecha(a.fecha)} (${cuando})`;
     } else if(a.acreditada !== false){
       fechaTxt = 'sin fecha';
     }
-    if(a.calculada && a.malos.length > 1) fechaTxt += ` y ${plural(a.malos.length - 1, 'otro documento', 'otros documentos')}`;
     const marcaCalc = a.calculada ? ` <span class="calc" title="Calculada con los documentos de empresa: la fecha de vencimiento más próxima; sin fecha en la plataforma = subida + 1 año. Si un documento venció, fue rechazado o falta, queda «No».">(calculada)</span>` : '';
     // Borde: rojo si no está acreditada o la acreditación venció; amarillo si vence en 30 días o menos; gris si no hay dato
     const claseCard = (a.acreditada === false || vencida) ? 'no' : (aviso ? 'aviso' : (a.acreditada == null && !a.fecha ? 'neutro' : ''));
     const pctPlat = [r.pct_contratista != null ? `contratista ${String(r.pct_contratista).replace('.', ',')} %` : '', r.pct_doc_general != null ? `doc. trabajadores ${String(r.pct_doc_general).replace('.', ',')} %` : '', r.pct_doc_mensual != null ? `doc. mensuales ${String(r.pct_doc_mensual).replace('.', ',')} %` : ''].filter(Boolean).join(' · ');
     const lecturaE = de.length ? de[0].leido_en : null;
     const problemasE = de.filter(d => d.estado !== 'vigente').sort((x, y) => (x.vigencia || '9999') < (y.vigencia || '9999') ? -1 : 1);
+    const hayGraves = problemasE.some(d => d.estado === 'vencido' || d.estado === 'rechazado' || d.estado === 'falta');
+    const ETQ_EMP = { vencido: 'Vencido', rechazado: 'Rechazado', falta: 'Sin cargar', en_revision: 'En revisión', por_vencer: 'Por vencer' };
+    const tablaProblemas = problemasE.length ? `<table class="mini">
+          <tr><th>Documento</th><th>Estado</th><th>Vence</th></tr>
+          ${problemasE.map(d => `<tr class="e-${d.estado}"><td class="doc" title="${escapeHTML(d.documento)}">${escapeHTML(d.documento)}</td><td>${ETQ_EMP[d.estado] || escapeHTML(d.estado)}</td><td>${d.vigencia ? fmtFecha(d.vigencia) : '—'}</td></tr>`).join('')}
+        </table>` : '';
     const detalle = abierta ? `<div class="detalle">
         <div class="linea">Empresa: <b>${pE === null ? 'sin leer' : fmtPct(pE)}</b>${de.length ? ` (${okE} de ${de.length} documentos vigentes; leída el ${fmtFecha(fechaChile(lecturaE))})` : ' — falta leer los documentos de empresa en la plataforma'}</div>
-        ${problemasE.length ? `<div class="linea">Documentos de empresa por atender: ${problemasE.map(d => `${escapeHTML(d.documento)} (${textoEstadoEmpresa(d)})`).join('; ')}</div>` : ''}
+        ${tablaProblemas}
         ${a.calculada && a.acreditada && a.doc ? `<div class="linea">Acreditación calculada con: ${escapeHTML(a.doc.documento)} (${textoEstadoEmpresa(a.doc)})</div>` : ''}
         <div class="linea">Trabajadores: <b>${pT === null ? '—' : fmtPct(pT)}</b>${c ? ` (${c.ok} de ${c.n} documentos vigentes)` : ''}</div>
         ${pctPlat ? `<div class="linea">Informa la plataforma: ${pctPlat} <i>(calculado por la plataforma; puede contar otros documentos)</i></div>` : ''}
@@ -687,6 +699,7 @@ function tarjetasHTML(){
       <h3>${escapeHTML(r.plataforma)}<span class="flecha">${abierta ? '▴' : '▾'}</span></h3>
       <div class="pcts">${pctHTML('Empresa', pE, 'Documentos de empresa vigentes (cálculo del tablero)')}${pctHTML('Trabajadores', pT, 'Documentos de trabajadores vigentes (cálculo del tablero)')}</div>
       <div class="linea">Acreditada: <b style="color:${a.acreditada === false ? 'var(--st-atrasado)' : 'var(--ink)'}">${acred}</b>${marcaCalc}${fechaTxt ? ` · <span class="${cls}">${fechaTxt}</span>` : ''}</div>
+      ${problemasE.length && !abierta ? `<div class="linea ${hayGraves ? 'acred-vencida' : 'acred-pronto'}">${problemasE.length} doc. de empresa por atender</div>` : ''}
       ${vieja && !abierta ? `<div class="linea vieja">Sin revisar hace ${plural(dias, 'día', 'días')}</div>` : ''}
       ${detalle}
     </div>`;
