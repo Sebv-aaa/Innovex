@@ -714,7 +714,7 @@ function matrizHTML(){
   const plats = plataformasVisibles();
   const ws = trabajadoresFiltrados();
   if(!state.revisiones.length) return `<div class="empty-state">Todavía no hay revisiones de plataformas.</div>`;
-  const cab = tituloSeccion('Vigencias por trabajador', 'Presiona una celda para ver los documentos del trabajador en esa plataforma. En verde: apto para un permiso de trabajo con ese cliente; «no está»: no está acreditado en esa plataforma.');
+  const cab = tituloSeccion('Vigencias por trabajador', 'Presiona una celda para ver los documentos del trabajador en esa plataforma. En verde o ámbar: apto para un permiso de trabajo con ese cliente (en ámbar, algo vence en 30 días o menos); en rojo o azul: no apto; «no está»: no está acreditado en esa plataforma.');
   if(!ws.length) return cab + `<div class="empty-state">Ningún trabajador coincide con los filtros.</div>`;
   return cab + `<div class="tabla-wrap tabla-alta"><table class="mx">
     <tr><th class="n">Trabajador</th>${plats.map(p => `<th class="c">${escapeHTML(p.plataforma)}</th>`).join('')}</tr>
@@ -985,16 +985,34 @@ function barrasPlatHTML(g){
   }).sort((x, y) => (y.p ?? -1) - (x.p ?? -1));
   return barrasHTML(filas);
 }
+// Acreditación de Innovex en el Reporte. Con varias plataformas: la próxima que vence (entre las vigentes)
+// y, aparte, cuántas no están acreditadas o ya vencieron (el detalle aparece al pasar el mouse).
 function kpiAcreditacion(){
   const plats = state.rep.plataforma ? state.revisiones.filter(r => String(r.plataforma_id) === state.rep.plataforma) : state.revisiones;
-  const conFecha = plats.map(r => ({ r, a: acreditacionDe(r) })).filter(x => x.a.fecha);
-  if(!conFecha.length) return kpiGrande('Acreditación de Innovex', '—', 'Sin fecha en la plataforma');
   const hoy = hoyChile();
-  const { r, a } = conFecha.reduce((x, y) => x.a.fecha <= y.a.fecha ? x : y);
-  const d = diasEntre(hoy, a.fecha);
-  const cuando = d < 0 ? 'venció hace ' + plural(-d, 'día', 'días') : (d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'));
-  const clase = d < 0 ? 'kpi-bajo' : (d <= DIAS_AVISO_ACREDITACION ? 'kpi-med' : '');
-  return kpiGrande(plats.length > 1 ? 'Próxima acreditación por vencer' : 'Acreditación de Innovex', fmtFecha(a.fecha), `${plats.length > 1 ? escapeHTML(r.plataforma) + ' · ' : ''}${cuando}${a.calculada ? ' (calculada)' : ''}`, clase);
+  const est = plats.map(r => ({ r, a: acreditacionDe(r) }));
+  const esMala = x => x.a.acreditada === false || (!!x.a.fecha && x.a.fecha < hoy);
+  const malas = est.filter(esMala);
+  const buenas = est.filter(x => !esMala(x) && x.a.fecha);
+  const cuando = f => { const d = diasEntre(hoy, f); return d === 0 ? 'vence hoy' : 'en ' + plural(d, 'día', 'días'); };
+  const calc = a => a.calculada ? ' (calculada)' : '';
+  // Una sola plataforma elegida
+  if(plats.length === 1){
+    const a = est[0].a;
+    if(malas.length){
+      const det = a.fecha ? (a.fecha < hoy ? 'venció el ' + fmtFecha(a.fecha) : 'hasta el ' + fmtFecha(a.fecha)) : 'sin fecha en la plataforma';
+      return kpiGrande('Acreditación de Innovex', 'No acreditada', det + calc(a), 'kpi-bajo');
+    }
+    if(!a.fecha) return kpiGrande('Acreditación de Innovex', a.acreditada ? 'Sí' : '—', 'Sin fecha en la plataforma');
+    return kpiGrande('Acreditación de Innovex', fmtFecha(a.fecha), cuando(a.fecha) + calc(a), diasEntre(hoy, a.fecha) <= DIAS_AVISO_ACREDITACION ? 'kpi-med' : '');
+  }
+  // Varias plataformas
+  const prox = buenas.length ? buenas.reduce((x, y) => x.a.fecha <= y.a.fecha ? x : y) : null;
+  const tip = ['No acreditada o vencida', ...malas.map(x => x.r.plataforma + (x.a.fecha && x.a.fecha < hoy ? ' · venció el ' + fmtFecha(x.a.fecha) : '') + calc(x.a))].join('\n');
+  const lineaMalas = malas.length ? `<br><span class="txt-bajo" data-tip="${escapeHTML(tip)}">${plural(malas.length, 'plataforma no acreditada o vencida', 'plataformas no acreditadas o vencidas')}</span>` : '';
+  const clase = malas.length ? 'kpi-bajo' : (prox && diasEntre(hoy, prox.a.fecha) <= DIAS_AVISO_ACREDITACION ? 'kpi-med' : '');
+  if(!prox) return kpiGrande('Próxima acreditación por vencer', '—', 'Ninguna vigente con fecha' + lineaMalas, clase);
+  return kpiGrande('Próxima acreditación por vencer', fmtFecha(prox.a.fecha), `${escapeHTML(prox.r.plataforma)} · ${cuando(prox.a.fecha)}${calc(prox.a)}${lineaMalas}`, clase);
 }
 function celdaPct(r){
   if(!r || !r.docs) return `<td class="pc"><span class="no-esta">—</span></td>`;
